@@ -3,8 +3,16 @@ __pycache__/
 *.pyc
 src/transcripts/
 # Campaign data: transcripts, notes and the group's campaign files hold
-# session content and Discord names.
-/data/
+# session content and Discord names. Only the example campaign (the template
+# groups copy) is tracked; git can't re-include files under an ignored folder,
+# hence the step-by-step patterns instead of /data/.
+/data/*
+!/data/campaigns/
+/data/campaigns/*
+!/data/campaigns/example/
+/data/campaigns/example/*
+!/data/campaigns/example/campaign.txt
+!/data/campaigns/example/campaign.toml
 # Google service account key (SCRIB-14). The pattern also catches a key saved
 # anywhere else in the repo under its usual name.
 secrets/

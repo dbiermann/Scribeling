@@ -1,0 +1,14 @@
+# Setting
+Die versunkene Glocke. Dark-Fantasy in der Sumpfstadt Harrowmoor.
+Die Gruppe sucht die verschwundene Glocke des Ordens.
+
+# Characters
+Elandriel, Brannoc, Familie Harrow, Bruder Aldric
+
+# Places
+Harrowmoor, Orden der Stillen Glocke
+
+# Discord names
+mara_93 = Elandriel
+Tobi = Brannoc
+Zinc = GM

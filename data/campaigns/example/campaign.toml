@@ -1,0 +1,3 @@
+# The ID from the doc's URL: docs.google.com/document/d/<ID>/edit
+# Leave it out to keep this campaign's notes local only.
+google_doc_id = ""
