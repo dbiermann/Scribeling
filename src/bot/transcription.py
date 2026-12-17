@@ -1,5 +1,9 @@
 """Per-speaker live transcription via AudioSink: buffers PCM per user, flushes on a silence
 debounce, transcribes via the STT model, and writes the result to a local .txt file.
+
+With a SessionMeta, it also keeps <session>.meta.json next to the transcript
+(SCRIB-04): written at the start, rewritten when someone speaks for the first
+time (so the user map survives a crash), and completed by finalize_meta().
 """
 
 from __future__ import annotations
@@ -15,7 +19,14 @@ import discord
 import numpy as np
 from discord.ext import voice_recv
 
-from bot.stt_model import Transcriber
+from bot.notes.transcript_io import (
+    SessionMeta,
+    SessionUser,
+    meta_path,
+    most_common_language,
+    write_meta,
+)
+from bot.stt_model import Transcriber, Transcription
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +67,8 @@ class TranscriptionSink(voice_recv.AudioSink):
         executor: ThreadPoolExecutor,
         transcripts_dir: str,
         silence_debounce_s: float,
+        meta: SessionMeta | None = None,
+        fixed_language: str = "",
     ) -> None:
         super().__init__()
         self._transcriber = transcriber
@@ -73,6 +86,17 @@ class TranscriptionSink(voice_recv.AudioSink):
         )
         # Stays open for the whole session; closed in cleanup().
         self._file = open(self.output_path, "w", encoding="utf-8")  # noqa: SIM115
+
+        # Session metadata (SCRIB-04). fixed_language is WHISPER_LANGUAGE;
+        # without it the session language is the one detected most often.
+        self.meta = meta
+        self.meta_path = meta_path(self.output_path)
+        self._fixed_language = fixed_language
+        self._detected_languages: list[str] = []
+        if self.meta is not None:
+            self.meta.started_at = start_time.astimezone().isoformat(timespec="seconds")
+            self.meta.language = fixed_language
+            self._save_meta()
 
     def wants_opus(self) -> bool:
         return False
@@ -123,20 +147,70 @@ class TranscriptionSink(voice_recv.AudioSink):
 
         loop = asyncio.get_running_loop()
         try:
-            text = await loop.run_in_executor(
+            result = await loop.run_in_executor(
                 self._executor, self._transcribe, pcm_bytes
             )
         except Exception:
             log.exception("Transcription failed for %s", state.member)
             return
 
-        if text:
-            self._write_line(state.member, text)
+        if result.text:
+            self._write_line(state.member, result.text)
+            # 48kHz, 16-bit, stereo: 192,000 bytes per second.
+            self._record_utterance(state.member, result, len(pcm_bytes) / 192_000)
 
     # -- runs in the executor thread, never the loop -------------------------
-    def _transcribe(self, pcm_bytes: bytes) -> str:
+    def _transcribe(self, pcm_bytes: bytes) -> Transcription:
         audio = pcm_stereo48k_to_mono16k_float32(pcm_bytes)
         return self._transcriber.transcribe(audio)
+
+    # -- session metadata, on the loop thread ---------------------------------
+    def _record_utterance(
+        self,
+        member: discord.User | discord.Member,
+        result: Transcription,
+        seconds: float,
+    ) -> None:
+        if self.meta is None:
+            return
+        self.meta.speech_seconds = round(self.meta.speech_seconds + seconds, 2)
+        if result.language:
+            self._detected_languages.append(result.language)
+
+        user = self.meta.users.setdefault(str(member.id), SessionUser())
+        name = getattr(member, "display_name", None) or str(member)
+        changed = False
+        if not user.username:
+            user.username = getattr(member, "name", "") or ""
+            changed = True
+        if name not in user.display_names:
+            user.display_names.append(name)
+            changed = True
+        if changed:
+            self._update_language()
+            self._save_meta()
+
+    def _update_language(self) -> None:
+        if self.meta is not None:
+            self.meta.language = self._fixed_language or most_common_language(
+                self._detected_languages
+            )
+
+    def _save_meta(self) -> None:
+        try:
+            write_meta(self.meta_path, self.meta)
+        except OSError:
+            # Never let metadata stop the transcript itself.
+            log.exception("Could not write session metadata %s", self.meta_path)
+
+    def finalize_meta(self) -> None:
+        """Record the end time, the final user map and the language. Call on
+        /stop after flush_pending()."""
+        if self.meta is None:
+            return
+        self.meta.ended_at = datetime.now().astimezone().isoformat(timespec="seconds")
+        self._update_language()
+        self._save_meta()
 
     def _write_line(self, member: discord.User | discord.Member, text: str) -> None:
         name = getattr(member, "display_name", None) or str(member)

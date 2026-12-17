@@ -143,6 +143,12 @@ class Settings:
     notes_timeout_s: float = field(
         default_factory=lambda: _env_float("NOTES_TIMEOUT_S", 900.0)
     )
+    # Sessions with less speech than this get no notes (mic checks, a
+    # /transcribe started by mistake). Measured from the audio that produced
+    # transcript lines.
+    notes_min_speech_s: float = field(
+        default_factory=lambda: _env_float("NOTES_MIN_SPEECH_S", 120.0)
+    )
     # Google Docs upload (SCRIB-14/15). The service account is shared by all
     # campaigns; each campaign names its own doc with google_doc_id in its
     # campaign.toml.
@@ -169,6 +175,11 @@ class Settings:
             raise RuntimeError(
                 "Environment variable NOTES_MAX_OUTPUT_TOKENS must be more than 0, "
                 f"got: {self.notes_max_output_tokens}"
+            )
+        if self.notes_min_speech_s < 0:
+            raise RuntimeError(
+                "Environment variable NOTES_MIN_SPEECH_S must be 0 or more, "
+                f"got: {self.notes_min_speech_s}"
             )
         if self.notes_timeout_s <= 0:
             raise RuntimeError(

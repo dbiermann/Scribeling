@@ -5,6 +5,7 @@ Each campaign is one folder that holds everything about it:
     <DATA_DIR>/campaigns/<name>/
         campaign.txt     written by the group, optional (SCRIB-05)
         campaign.toml    per-campaign settings such as google_doc_id, optional
+        campaign.notes.txt  running session notes, written by the bot
         transcripts/     created by the bot
         notes/           created by the bot
 
@@ -54,6 +55,11 @@ class CampaignPaths:
     @property
     def campaign_file(self) -> str:
         return os.path.join(self.root, "campaign.txt")
+
+    @property
+    def campaign_notes_file(self) -> str:
+        """The running notes, one section per session. Written by the bot."""
+        return os.path.join(self.root, "campaign.notes.txt")
 
     @property
     def settings_file(self) -> str:
